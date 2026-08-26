@@ -102,6 +102,33 @@ print("\n--- Classification Report ---")
 print(classification_report(y_test, y_pred, target_names=["Tidak Diabetes (0)", "Diabetes (1)"]))
 print("=========================================\n")
 
+
+# ==============================================================
+# TAHAP 4.1: ANALISIS KESALAHAN (ERROR ANALYSIS)
+# ==============================================================
+print("--- Ekstraksi Kasus Prediksi yang Salah ---")
+
+# Gabungkan data uji (mentah) dengan label aktual dan prediksinya
+error_df = X_test_raw.copy()
+error_df['Aktual'] = y_test
+error_df['Prediksi_ML'] = y_pred
+
+# Saring data False Negative (Aslinya Sakit, diprediksi Sehat)
+false_negatives = error_df[(error_df['Aktual'] == 1) & (error_df['Prediksi_ML'] == 0)]
+
+# Saring data False Positive (Aslinya Sehat, diprediksi Sakit)
+false_positives = error_df[(error_df['Aktual'] == 0) & (error_df['Prediksi_ML'] == 1)]
+
+print(f"\nDitemukan {len(false_negatives)} kasus False Negative.")
+print("Contoh 3 Data False Negative (Gagal Deteksi Diabetes):")
+print(false_negatives.head(3))
+
+print(f"\nDitemukan {len(false_positives)} kasus False Positive.")
+print("Contoh 3 Data False Positive (Salah Diagnosa Sakit):")
+print(false_positives.head(3))
+print("=========================================\n")
+
+
 # ==============================================================
 # TAMBAHAN: VISUALISASI CONFUSION MATRIX KE PNG
 # ==============================================================
