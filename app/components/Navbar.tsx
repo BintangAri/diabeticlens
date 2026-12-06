@@ -2,40 +2,36 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import BrandLogo from './BrandLogo';
+import ThemeToggle from './ThemeToggle';
 
 export default function Navbar() {
   const pathname = usePathname();
 
   return (
     <header className="absolute top-6 left-0 right-0 z-50 flex justify-center px-4">
-
-      <nav className="glass-panel px-6 py-3 rounded-full flex items-center gap-6 shadow-lg shadow-gray-200/20">
-
+      <nav className="glass-panel px-4 sm:px-6 py-2.5 rounded-full flex items-center gap-3 sm:gap-5 shadow-lg shadow-slate-200/30 dark:shadow-slate-950/50 transition-colors">
         {/* Logo (Kembali ke Beranda Utama) */}
-        <Link href="/" className="flex items-center gap-3">
-
-          <div className="w-9 h-9 bg-blue-600 rounded-full flex items-center justify-center text-white text-sm font-bold shadow-blue-200 shadow-md">
-            DL
-          </div>
-
-          <h1 className="text-sm font-bold tracking-tight text-gray-700">
-            Diabetic Lens
-          </h1>
-
+        <Link href="/" className="flex items-center gap-2.5 group">
+          <BrandLogo
+            size={34}
+            className="rounded-xl shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform shrink-0"
+          />
+          <span className="text-sm font-bold tracking-tight text-slate-800 dark:text-slate-100 whitespace-nowrap">
+            DiabeticLens
+          </span>
         </Link>
 
-        <div className="h-5 w-px bg-gray-300"></div>
+        <div className="h-5 w-px bg-slate-300 dark:bg-slate-700" />
 
         {/* Menu */}
-        <div className="flex items-center gap-4">
-
-          {/* Menu Prediksi (Sudah diperbaiki) */}
+        <div className="flex items-center gap-3 sm:gap-4">
           <Link
             href="/prediksi"
-            className={`text-sm font-medium transition ${
+            className={`text-sm font-medium transition whitespace-nowrap ${
               pathname === '/prediksi'
-                ? 'text-blue-600'
-                : 'text-gray-500 hover:text-blue-600'
+                ? 'text-blue-600 dark:text-sky-400 font-semibold'
+                : 'text-slate-500 dark:text-slate-300 hover:text-blue-600 dark:hover:text-sky-400'
             }`}
           >
             Prediksi
@@ -43,26 +39,21 @@ export default function Navbar() {
 
           <Link
             href="/scan"
-            className={`text-sm font-medium transition ${
+            className={`text-sm font-medium transition whitespace-nowrap ${
               pathname === '/scan'
-                ? 'text-blue-600'
-                : 'text-gray-500 hover:text-blue-600'
+                ? 'text-blue-600 dark:text-sky-400 font-semibold'
+                : 'text-slate-500 dark:text-slate-300 hover:text-blue-600 dark:hover:text-sky-400'
             }`}
           >
             Scan Makanan
           </Link>
-
         </div>
 
-        <div className="h-5 w-px bg-gray-300"></div>
+        <div className="h-5 w-px bg-slate-300 dark:bg-slate-700" />
 
-        {/* Version */}
-        <span className="text-xs font-medium text-gray-400">
-          v1.0
-        </span>
-
+        {/* Dark / Light Mode Toggle */}
+        <ThemeToggle />
       </nav>
-
     </header>
   );
 }

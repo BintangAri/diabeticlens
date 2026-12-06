@@ -1,29 +1,49 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --foreground-rgb: 30, 58, 138; /* Mengubah warna teks default jadi biru tua agar serasi */
+  --foreground-rgb: 30, 58, 138;
+  color-scheme: light;
+}
+
+.dark {
+  --foreground-rgb: 226, 232, 240;
+  color-scheme: dark;
 }
 
 body {
   color: rgb(var(--foreground-rgb));
-  /* PERUBAHAN DI SINI: Gradasi Biru ke Putih */
   background: linear-gradient(
-      180deg,    /* Arah dari atas ke bawah */
-      #dbeafe 0%, /* Biru langit lembut di bagian atas */
-      #f0f9ff 50%, /* Transisi ke biru sangat muda di tengah */
-      #ffffff 100% /* Putih bersih di bagian bawah */
-    );
-  /* -------------------------------------- */
+    180deg,
+    #dbeafe 0%,
+    #f0f9ff 50%,
+    #ffffff 100%
+  );
   min-height: 100vh;
   font-family: Arial, Helvetica, sans-serif;
   overflow-x: hidden;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.dark body {
+  background: linear-gradient(
+    180deg,
+    #0b1120 0%,
+    #0f172a 55%,
+    #111827 100%
+  );
 }
 
 .glass-panel {
-  background: rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.78);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+}
+
+.dark .glass-panel {
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.2);
 }
 
 /* --- ANIMASI DOKTER --- */
@@ -47,6 +67,7 @@ body {
   50% { transform: translateY(-5px); }
   100% { transform: translateY(0px); }
 }
+
 .animate-float {
   animation: float 4s ease-in-out infinite;
 }

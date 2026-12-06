@@ -1,0 +1,9 @@
+# Jangan pernah mengunggah dataset pasien, file env, atau skrip training ke Vercel
+.env
+.env.*
+api/Dataset.xlsx
+api/train_model.py
+api/confusion_matrix.png
+api/venv
+api/__pycache__
+*.log

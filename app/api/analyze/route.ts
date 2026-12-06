@@ -1,97 +1,164 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
+import {
+  NUTRITION_RESPONSE_SCHEMA,
+  NUTRITION_SYSTEM_INSTRUCTION,
+  NUTRITION_USER_PROMPT,
+  validateAndEnforceNutritionResult,
+} from "@/utils/prompt";
+import {
+  checkRateLimit,
+  getClientIp,
+  isAllowedOrigin,
+  rateLimitHeaders,
+  validateBase64Image,
+  verifyTurnstileIfEnabled,
+} from "@/utils/security";
+
+const DEFAULT_MODEL = "gemini-4-hydrogen";
 
 export async function POST(req: Request) {
   try {
-    const apiKey = process.env.GOOGLE_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ error: "API Key belum disetting" }, { status: 500 });
-    }
-
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-
-    const data = await req.json();
-    const image = data.image;
-
-    if (!image) {
-      return NextResponse.json({ error: "Gambar tidak ditemukan" }, { status: 400 });
-    }
-
-    const mimeType = image.match(/[^:]\w+\/[\w-+\d.]+(?=;|,)/)?.[0] || "image/jpeg";
-    const base64Data = image.replace(/^data:image\/\w+;base64,/, "");
-
-    // UPDATE PROMPT: Pemisahan Logika Gula Dewasa (50g) dan Anak-anak (25g), Penghapusan Porsi Insulin
-    const prompt = `
-      Anda adalah Ahli Gizi Klinis dan Sistem Pendukung Keputusan yang ahli dalam membaca Informasi Nilai Gizi (ING) pada kemasan produk di Indonesia.
-      Tugas Anda adalah membaca gambar label nutrisi kemasan, mengekstrak nilainya, dan mengklasifikasikan keamanan konsumsinya secara terpisah untuk orang DEWASA dan ANAK-ANAK.
-
-      Aturan Klasifikasi (Wajib digunakan sebagai logika utama):
-      1. Merujuk pada Peraturan Pemerintah (PP) No. 28 Tahun 2024 (BPOM dan WHO) tentang batas maksimum asupan gula harian:
-         - DEWASA: Maksimal 50 gram per hari (sekitar 4 sendok makan).
-         - ANAK-ANAK: Maksimal 25 gram per hari (sekitar 2 sendok makan atau 6 sendok teh).
-      2. Evaluasi Dewasa: Jika gula per sajian menyumbang >20-30% batas harian 50g, berikan verdict "HINDARI" atau "BATASI" dengan risk_level "Tinggi" atau "Sedang".
-      3. Evaluasi Anak: Jika gula per sajian menyumbang >20-30% batas harian 25g, berikan verdict "HINDARI" atau "BATASI" dengan risk_level "Tinggi" atau "Sedang".
-      4. Jika kandungan gula rendah/nol, dan karbohidrat wajar, berikan verdict "AMAN" dengan risk_level "Rendah".
-
-      Tugas Tambahan:
-      1. Identifikasi Nama Makanan/Produk (jika tidak ada, tebak berdasarkan jenisnya).
-      2. Hitung "Carb Exchange" (1 Exchange = 15g Karbohidrat Total).
-      3. Berikan 2-3 alternatif makanan sejenis yang lebih sehat jika produk masuk kategori BATASI/HINDARI.
-      
-      Output WAJIB JSON valid (tanpa markdown) dengan format berikut:
-      {
-        "food_name": "Nama Makanan",
-        "adult_assessment": {
-           "verdict": "AMAN" | "BATASI" | "HINDARI",
-           "risk_level": "Rendah" | "Sedang" | "Tinggi",
-           "reasoning": "Penjelasan medis singkat (max 2 kalimat) mengaitkan angka gula dengan batas harian dewasa 50g."
-        },
-        "child_assessment": {
-           "verdict": "AMAN" | "BATASI" | "HINDARI",
-           "risk_level": "Rendah" | "Sedang" | "Tinggi",
-           "reasoning": "Penjelasan medis singkat (max 2 kalimat) mengaitkan angka gula dengan batas harian anak-anak 25g."
-        },
-        "nutrients": {
-           "total_carbs": "jumlah gram (angka saja, misal 20)",
-           "sugar": "jumlah gram (angka saja, misal 15)",
-           "fiber": "jumlah gram (angka saja, misal 2)"
-        },
-        "carb_info": {
-           "exchange": "angka estimasi takaran (misal 1.5)"
-        },
-        "healthy_alternatives": ["Alternatif 1", "Alternatif 2"],
-        "bad_ingredients": ["bahan 1", "bahan 2"]
-      }
-    `;
-
-    const result = await model.generateContent([
-      prompt,
-      { inlineData: { data: base64Data, mimeType: mimeType } },
-    ]);
-
-    const response = await result.response;
-    const text = response.text();
-    
-    // Sanitasi respons LLM agar menjadi format JSON yang murni
-    const cleanedText = text.replace(/```json/g, "").replace(/```/g, "").trim();
-    
-    return NextResponse.json(JSON.parse(cleanedText));
-
-  } catch (error: any) {
-    console.error("Gemini API Error:", error);
-    
-    // Menangkap error khusus 503 dari Google API saat server sedang sibuk
-    if (error.status === 503 || (error.message && error.message.includes('503'))) {
+    if (!isAllowedOrigin(req)) {
       return NextResponse.json(
-        { error: "Layanan pemindai saat ini sedang sibuk karena tingginya permintaan. Silakan coba beberapa saat lagi." }, 
+        { error: "Permintaan tidak diizinkan." },
+        { status: 403 }
+      );
+    }
+
+    const clientIp = getClientIp(req);
+    const rateLimit = await checkRateLimit(`analyze:${clientIp}`, 10, 60_000);
+    const rlHeaders = rateLimitHeaders(rateLimit);
+
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: "Terlalu banyak permintaan. Silakan tunggu sebentar sebelum mencoba lagi." },
+        { status: 429, headers: rlHeaders }
+      );
+    }
+
+    const apiKey = process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      console.error("Analyze API configuration error: GOOGLE_API_KEY is not set.");
+      return NextResponse.json(
+        { error: "Layanan pemindai sedang tidak tersedia saat ini." },
+        { status: 503, headers: rlHeaders }
+      );
+    }
+
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Format permintaan tidak valid." },
+        { status: 400, headers: rlHeaders }
+      );
+    }
+
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { error: "Format permintaan tidak valid." },
+        { status: 400, headers: rlHeaders }
+      );
+    }
+
+    const { image, turnstileToken } = body as {
+      image?: unknown;
+      turnstileToken?: unknown;
+    };
+
+    const turnstileCheck = await verifyTurnstileIfEnabled(turnstileToken, clientIp);
+    if (!turnstileCheck.ok) {
+      return turnstileCheck.response;
+    }
+
+    const validatedImage = validateBase64Image(image);
+    if (!validatedImage.ok) {
+      return NextResponse.json(
+        { error: validatedImage.error },
+        { status: validatedImage.status, headers: rlHeaders }
+      );
+    }
+
+    const { mimeType, base64Data } = validatedImage.value;
+    const modelName = process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
+
+    const ai = new GoogleGenAI({ apiKey });
+
+    const interaction = await ai.interactions.create({
+      model: modelName,
+      store: false, // Privasi: jangan simpan foto pengguna di server Google Interactions
+      system_instruction: NUTRITION_SYSTEM_INSTRUCTION,
+      input: [
+        {
+          type: "text",
+          text: NUTRITION_USER_PROMPT,
+        },
+        {
+          type: "image",
+          data: base64Data,
+          mime_type: mimeType,
+        },
+      ],
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: NUTRITION_RESPONSE_SCHEMA as unknown as Record<string, unknown>,
+      },
+    });
+
+    const rawText = interaction.output_text;
+    if (!rawText) {
+      return NextResponse.json(
+        { error: "Gagal membaca label nutrisi. Pastikan foto jelas dan coba lagi." },
+        { status: 502, headers: rlHeaders }
+      );
+    }
+
+    const cleanedText = rawText.replace(/```json/g, "").replace(/```/g, "").trim();
+
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(cleanedText);
+    } catch {
+      return NextResponse.json(
+        { error: "Respons analisis tidak valid. Silakan coba foto label yang lebih jelas." },
+        { status: 502, headers: rlHeaders }
+      );
+    }
+
+    // Validasi skema + penegakan ambang gula deterministik PP No. 28/2024 di sisi server
+    const enforcedResult = validateAndEnforceNutritionResult(parsedJson);
+    if (!enforcedResult) {
+      return NextResponse.json(
+        { error: "Data hasil analisis tidak lengkap. Silakan coba lagi." },
+        { status: 502, headers: rlHeaders }
+      );
+    }
+
+    return NextResponse.json(enforcedResult, { headers: rlHeaders });
+  } catch (error: unknown) {
+    const errObj = error as { status?: number; message?: string } | null;
+    const status = typeof errObj?.status === "number" ? errObj.status : undefined;
+    console.error("Analyze API Error:", { status, message: errObj?.message?.slice(0, 200) });
+
+    if (status === 503 || (typeof errObj?.message === "string" && errObj.message.includes("503"))) {
+      return NextResponse.json(
+        { error: "Layanan pemindai saat ini sedang sibuk karena tingginya permintaan. Silakan coba beberapa saat lagi." },
         { status: 503 }
       );
     }
 
-    // Menangkap error umum lainnya
+    if (status === 429) {
+      return NextResponse.json(
+        { error: "Kuota layanan pemindai sementara penuh. Silakan coba beberapa saat lagi." },
+        { status: 429 }
+      );
+    }
+
     return NextResponse.json(
-      { error: "Gagal memproses gambar. Pastikan gambar jelas dan coba lagi." }, 
+      { error: "Gagal memproses gambar. Pastikan gambar jelas dan coba lagi." },
       { status: 500 }
     );
   }

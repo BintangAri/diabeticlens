@@ -1,5 +1,5 @@
-fastapi
-scikit-learn
-pandas
-joblib
-pydantic
+fastapi==0.128.8
+scikit-learn==1.6.1
+pandas==2.3.3
+joblib==1.5.3
+pydantic==2.13.4
